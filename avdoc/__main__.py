@@ -108,11 +108,35 @@ def field_type_html(field_schema: avro.schema.Schema):
     return _span
 
 
+def parse_doc_link(
+    inline: mistune.InlineParser, match: re.Match, state: mistune.InlineState
+) -> int:
+    if state.in_link or state.in_image:
+        inline.process_text(match[0], state)
+    else:
+        name = match[0][2:-1]
+        state.append_token(
+            {
+                "type": "link",
+                "children": [{"type": "text", "raw": name}],
+                "attrs": {"url": f"#{name}"},
+            }
+        )
+    return match.end()
+
+
+# Keep mistune.html's defaults and add local references only in inline Markdown.
+doc_markdown = mistune.create_markdown(
+    escape=False, plugins=["strikethrough", "footnotes", "table"]
+)
+doc_markdown.inline.register("doc_link", r"<#\w+(?:\.\w+)*>", parse_doc_link)
+
+
 def field_html(field: avro.schema.Field, schema_name: str) -> dom_tag:
     field_id = f"{schema_name}.{field.name}"
     field_docstring = getattr(field, "doc", None)
     field_docstring = (
-        raw(mistune.html(field_docstring)) if field_docstring else i("missing")
+        raw(doc_markdown(field_docstring)) if field_docstring else i("missing")
     )
     field_default = (
         (samp("null") if field.default is None else field.default)
@@ -133,7 +157,7 @@ def field_html(field: avro.schema.Field, schema_name: str) -> dom_tag:
 def named_schema_html(schema: avro.schema.NamedSchema) -> dom_tag:
     schema_docstring = getattr(schema, "doc", None)
     schema_docstring = (
-        raw(mistune.html(schema_docstring)) if schema_docstring else i("missing")
+        raw(doc_markdown(schema_docstring)) if schema_docstring else i("missing")
     )
 
     _section = section(id=schema.fullname, _class="schema")
